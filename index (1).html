@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stay Ledger</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<style>
+:root{--bg:#f1f4f3;--sf:#fff;--ink:#14302a;--mu:#587069;--ln:#d3dcd9;--ac:#0e6b5b;--ac2:#e3f0ed;--warn:#b0501a;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1816;--sf:#15231f;--ink:#e3eeeb;--mu:#8ca59e;--ln:#283b36;--ac:#4cc2ac;--ac2:#1a312c;--warn:#f0a068}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Avenir Next",Avenir,"Segoe UI",system-ui,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;padding:12px 20px;background:var(--sf);border-bottom:1px solid var(--ln);position:sticky;top:0}
+h1{font:600 19px Georgia,serif;margin:0 12px 0 0}nav{display:flex;gap:4px;flex:1}
+nav button{background:none;border:0;padding:6px 12px;border-radius:6px;color:var(--mu);font:inherit;cursor:pointer}
+nav button.on{background:var(--ac2);color:var(--ac);font-weight:600}
+main{max-width:980px;margin:0 auto;padding:20px}
+h2{font:600 22px Georgia,serif;margin:0 0 14px;display:flex;justify-content:space-between;align-items:center}
+h3{margin:0 0 8px;font-size:16px}
+.card{background:var(--sf);border:1px solid var(--ln);border-radius:8px;padding:16px;margin-bottom:14px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-bottom:14px}
+.stat b{display:block;font:600 28px Georgia,serif}.stat span,.mu{color:var(--mu);font-size:13px}
+.warn{color:var(--warn);font-weight:600}
+button,input,select{font:inherit}
+.btn{background:var(--ac);color:#fff;border:0;border-radius:6px;padding:7px 14px;cursor:pointer}
+@media(prefers-color-scheme:dark){.btn{color:#08201b}}
+.ghost{background:none;border:1px solid var(--ln);color:var(--ink);border-radius:6px;padding:6px 10px;cursor:pointer}
+.sm{padding:3px 8px;font-size:13px}
+.tw{overflow-x:auto}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--ln);white-space:nowrap}th{color:var(--mu);font-weight:500;font-size:13px}
+.row{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
+dialog{border:1px solid var(--ln);border-radius:10px;background:var(--sf);color:var(--ink);width:min(420px,92vw);padding:20px}
+dialog::backdrop{background:#0008}
+label{display:block;margin-top:10px;color:var(--mu);font-size:13px}
+input,select{width:100%;padding:8px;border:1px solid var(--ln);border-radius:6px;background:var(--bg);color:var(--ink);margin-top:3px}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+#login{max-width:340px;margin:12vh auto;padding:0 20px}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:6px;display:none}
+.pill{padding:2px 8px;border-radius:99px;background:var(--ac2);color:var(--ac);font-size:12px}
+</style>
+</head>
+<body>
+<div id="app"></div><dialog id="dlg"></dialog><div id="toast" role="status"></div>
+<script>
+// ===== 1. Paste your Supabase values here (Project Settings > API). The anon key is safe to publish; the database rules protect your data. =====
+const SB_URL = 'https://gthkvntmqghxsxqkxgay.supabase.co', SB_KEY = 'sb_publishable_XEIfrqqZzgWCLJ93s2lS4A_rQPueE6F', CUR = 'KES';
+// ==========================================================================================================================================
+const sb = supabase.createClient(SB_URL, SB_KEY);
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money = n => CUR + ' ' + Number(n || 0).toLocaleString();
+const toast = m => { const t = $('#toast'); t.textContent = m; t.style.display = 'block'; setTimeout(() => t.style.display = 'none', 3500); };
+const today = () => new Date().toISOString().slice(0, 10);
+const D = {properties: [], units: [], bookings: [], payments: []};
+let view = 'dash';
+
+const U = id => D.units.find(u => u.id === id), P = id => D.properties.find(p => p.id === id);
+const uname = id => { const u = U(id); return u ? esc(P(u.property_id)?.name) + ' / ' + esc(u.name) : '?'; };
+const paid = b => D.payments.filter(p => p.booking_id === b.id).reduce((s, p) => s + +p.amount, 0);
+const bal = b => b.total_amount - paid(b);
+const nights = (a, b) => Math.round((new Date(b) - new Date(a)) / 864e5);
+
+async function load() {
+  const r = await Promise.all(Object.keys(D).map(t => sb.from(t).select('*').order('created_at', {ascending: false})));
+  const e = r.find(x => x.error); if (e) return toast(e.error.message);
+  Object.keys(D).forEach((t, i) => D[t] = r[i].data); render();
+}
+
+function form(title, fields, vals, save) {
+  const d = $('#dlg');
+  d.innerHTML = `<form method="dialog"><h3>${esc(title)}</h3>` + fields.map(f => `<label>${f.l}` + (f.o
+    ? `<select name="${f.n}">${f.o.map(o => `<option value="${esc(o[0])}">${esc(o[1])}</option>`).join('')}</select>`
+    : `<input name="${f.n}" type="${f.t || 'text'}" step="any" ${f.req ? 'required' : ''}>`) + '</label>').join('')
+    + '<div class="row"><button value="x" formnovalidate class="ghost">Cancel</button><button class="btn">Save</button></div></form>';
+  const f = d.querySelector('form');
+  fields.forEach(x => f.elements[x.n].value = vals[x.n] ?? x.d ?? '');
+  f.onsubmit = async e => {
+    if (e.submitter?.value === 'x') return;
+    e.preventDefault();
+    const o = Object.fromEntries(new FormData(f)); for (const k in o) if (o[k] === '') o[k] = null;
+    const er = await save(o);
+    if (er) toast(er.message); else { d.close(); load(); }
+  };
+  d.showModal();
+}
+const put = (t, id, extra = {}) => async o => (await (id ? sb.from(t).update({...o, ...extra}).eq('id', id) : sb.from(t).insert({...o, ...extra}))).error;
+
+const A = {
+  addP: () => A.editP(),
+  editP(id) { const v = P(id) || {}; form(id ? 'Edit property' : 'Add property', [
+    {n: 'name', l: 'Name', req: 1}, {n: 'kind', l: 'Type', o: [['guest_house', 'Guest house'], ['rental_house', 'Rental house']]}, {n: 'address', l: 'Address'}], v, put('properties', id)); },
+  addU: pid => A.editU(null, pid),
+  editU(id, pid) { const v = U(id) || {}; form(id ? 'Edit unit' : 'Add unit', [
+    {n: 'name', l: 'Room or unit name', req: 1}, {n: 'rate', l: 'Rate (' + CUR + ')', t: 'number', req: 1}, {n: 'rate_unit', l: 'Charged per', o: [['night', 'Night'], ['month', 'Month']]}],
+    v, put('units', id, id ? {} : {property_id: pid})); },
+  addB: () => A.editB(),
+  editB(id) {
+    if (!D.units.length) return toast('Add a property and a unit first.');
+    const v = D.bookings.find(b => b.id === id) || {};
+    form(id ? 'Edit booking' : 'New booking', [
+      {n: 'unit_id', l: 'Unit', o: D.units.map(u => [u.id, uname(u.id).replace(/&amp;/g, '&')])},
+      {n: 'guest_name', l: 'Guest or tenant name', req: 1}, {n: 'guest_phone', l: 'Phone'},
+      {n: 'check_in', l: 'Check-in', t: 'date', req: 1, d: today()}, {n: 'check_out', l: 'Check-out', t: 'date', req: 1},
+      {n: 'total_amount', l: 'Total (blank = rate × stay)', t: 'number'},
+      {n: 'status', l: 'Status', o: [['confirmed', 'Confirmed'], ['checked_in', 'Checked in'], ['checked_out', 'Checked out'], ['cancelled', 'Cancelled']]}],
+      v, o => {
+        if (o.total_amount == null) { const u = U(o.unit_id), n = nights(o.check_in, o.check_out);
+          o.total_amount = u.rate_unit === 'month' ? Math.ceil(n / 30) * u.rate : n * u.rate; }
+        return put('bookings', id)(o).then(e => e && e.message.includes('exclusion') ? {message: 'That unit is already booked for those dates.'} : e);
+      });
+  },
+  addPay: bid => form('Record payment', [
+    {n: 'amount', l: 'Amount (' + CUR + ')', t: 'number', req: 1}, {n: 'paid_on', l: 'Date', t: 'date', d: today()},
+    {n: 'method', l: 'Method', o: ['M-Pesa', 'Cash', 'Bank', 'Card'].map(m => [m, m])}], {}, put('payments', null, {booking_id: bid})),
+  async del(t, id) { if (!confirm('Delete this? Related records are removed too.')) return;
+    const {error} = await sb.from(t).delete().eq('id', id); error ? toast(error.message) : load(); }
+};
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-a]'); if (b) { if (b.dataset.a === 'del') A.del(b.dataset.t, b.dataset.id); else A[b.dataset.a](b.dataset.id, b.dataset.p); }
+  const n = e.target.closest('[data-v]'); if (n) { view = n.dataset.v; render(); }
+  if (e.target.id === 'out') sb.auth.signOut();
+});
+
+const btn = (a, id, txt, x = '') => `<button class="ghost sm" data-a="${a}" data-id="${id}" ${x}>${txt}</button>`;
+const delb = (t, id) => `<button class="ghost sm" data-a="del" data-t="${t}" data-id="${id}" aria-label="Delete">✕</button>`;
+const activeB = () => D.bookings.filter(b => b.status !== 'cancelled');
+const rows = (list, f) => list.length ? list.map(f).join('') : '<tr><td class="mu">Nothing yet</td></tr>';
+
+const V = {
+  dash() {
+    const t = today(), w = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10), a = activeB();
+    const occ = a.filter(b => b.check_in <= t && b.check_out > t).length;
+    const arr = a.filter(b => b.check_in >= t && b.check_in <= w).sort((x, y) => x.check_in.localeCompare(y.check_in));
+    const dep = a.filter(b => b.check_out >= t && b.check_out <= w).sort((x, y) => x.check_out.localeCompare(y.check_out));
+    const owed = a.reduce((s, b) => s + Math.max(0, bal(b)), 0);
+    const list = (l, k) => `<div class="tw"><table>${rows(l, b => `<tr><td>${b[k]}</td><td>${esc(b.guest_name)}</td><td class="mu">${uname(b.unit_id)}</td></tr>`)}</table></div>`;
+    return `<h2>Today</h2><div class="stats"><div class="card stat"><b>${occ} of ${D.units.length}</b><span>units occupied now</span></div>
+      <div class="card stat"><b class="${owed ? 'warn' : ''}">${money(owed)}</b><span>unpaid balances</span></div></div>
+      <div class="card"><h3>Arriving in the next 7 days</h3>${list(arr, 'check_in')}</div>
+      <div class="card"><h3>Leaving in the next 7 days</h3>${list(dep, 'check_out')}</div>`;
+  },
+  props() {
+    return `<h2>Properties <button class="btn" data-a="addP">Add property</button></h2>` + (D.properties.map(p => `<div class="card">
+      <h3>${esc(p.name)} <span class="pill">${p.kind === 'guest_house' ? 'Guest house' : 'Rental'}</span> ${btn('editP', p.id, 'Edit')} ${delb('properties', p.id)}</h3>
+      <div class="mu">${esc(p.address)}</div><div class="tw"><table>${rows(D.units.filter(u => u.property_id === p.id), u =>
+        `<tr><td>${esc(u.name)}</td><td>${money(u.rate)} / ${u.rate_unit}</td><td style="text-align:right">${btn('editU', u.id, 'Edit')} ${delb('units', u.id)}</td></tr>`)}</table></div>
+      <div class="row" style="justify-content:flex-start"><button class="ghost sm" data-a="addU" data-p="${p.id}">Add unit</button></div></div>`).join('') || '<p class="mu">Add your first property to get started.</p>');
+  },
+  book() {
+    return `<h2>Bookings <button class="btn" data-a="addB">New booking</button></h2><div class="card tw"><table><tr><th>Guest</th><th>Unit</th><th>Stay</th><th>Total</th><th>Balance</th><th>Status</th><th></th></tr>`
+      + rows(D.bookings, b => `<tr><td>${esc(b.guest_name)}<div class="mu">${esc(b.guest_phone)}</div></td><td>${uname(b.unit_id)}</td><td>${b.check_in} to ${b.check_out}</td><td>${money(b.total_amount)}</td>
+      <td class="${bal(b) > 0 && b.status !== 'cancelled' ? 'warn' : ''}">${money(bal(b))}</td><td><span class="pill">${b.status.replace('_', ' ')}</span></td>
+      <td>${btn('addPay', b.id, 'Payment')} ${btn('editB', b.id, 'Edit')} ${delb('bookings', b.id)}</td></tr>`) + '</table></div>';
+  },
+  pay() {
+    return `<h2>Payments</h2><div class="card tw"><table><tr><th>Date</th><th>Guest</th><th>Amount</th><th>Method</th><th></th></tr>` + rows(D.payments, p => {
+      const b = D.bookings.find(x => x.id === p.booking_id) || {};
+      return `<tr><td>${p.paid_on}</td><td>${esc(b.guest_name)}</td><td>${money(p.amount)}</td><td>${esc(p.method)}</td><td>${delb('payments', p.id)}</td></tr>`; }) + '</table></div>';
+  }
+};
+
+function render() {
+  const tabs = [['dash', 'Today'], ['props', 'Properties'], ['book', 'Bookings'], ['pay', 'Payments']];
+  $('#app').innerHTML = `<header><h1>Stay Ledger</h1><nav>${tabs.map(t => `<button data-v="${t[0]}" class="${view === t[0] ? 'on' : ''}">${t[1]}</button>`).join('')}</nav><button class="ghost sm" id="out">Sign out</button></header><main>${V[view]()}</main>`;
+}
+
+function loginScreen() {
+  $('#app').innerHTML = `<div id="login"><h1>Stay Ledger</h1><p class="mu">Sign in to manage bookings and payments.</p><form id="lf">
+    <label>Email<input name="e" type="email" required autocomplete="username"></label><label>Password<input name="p" type="password" required autocomplete="current-password"></label>
+    <div class="row"><button class="btn">Sign in</button></div></form></div>`;
+  $('#lf').onsubmit = async e => { e.preventDefault(); const f = e.target;
+    const {error} = await sb.auth.signInWithPassword({email: f.e.value, password: f.p.value}); if (error) toast(error.message); };
+}
+sb.auth.onAuthStateChange((_, s) => s ? load() : loginScreen());
+</script>
+</body>
+</html>

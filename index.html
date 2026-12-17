@@ -43,8 +43,8 @@ h2 .btn{font:600 14px "Segoe UI",system-ui,sans-serif}
 <div id="app"></div><dialog id="dlg"></dialog><div id="toast" role="status"></div>
 <script>
 // Supabase connection. The publishable key is safe to publish; the database rules protect the data.
-const SB_URL = 'https://gthkvntmqghxsxqkxgay.supabase.co', SB_KEY = 'sb_publishable_XEIfrqqZzgWCLJ93s2lS4A_rQPueE6F', CUR = 'KES';
-const sb = supabase.createClient(SB_URL, SB_KEY);
+const SB_URL = 'https://jftvugidluiqzwwemcvb.supabase.co', SB_KEY = 'sb_publishable_s3MSbHaTuBr018VywGNvkA_-xx40UZh', CUR = 'KES';
+const sb = supabase.createClient(SB_URL, SB_KEY, {db: {schema: 'stayledger'}, auth: {storageKey: 'stayledger-auth'}});
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money = n => CUR + ' ' + Number(n || 0).toLocaleString();
@@ -86,7 +86,7 @@ async function load() {
   const {data: {user}} = await sb.auth.getUser();
   if (!user) return loginScreen();
   const {data, error} = await sb.from('profiles').select('*').eq('id', user.id);
-  if (error) return message('The database is not set up yet. Run schema.sql in Supabase. (' + error.message + ')');
+  if (error) return message('The database is not ready yet. Check that schema.sql has run and that "stayledger" is an exposed schema in Supabase. (' + error.message + ')');
   me = data[0];
   if (!me || me.role === 'pending') return message('Your account is waiting for the Owner to approve it.');
   try { const r = await Promise.all(TABLES.map(all)); TABLES.forEach((t, i) => D[t] = r[i]); }

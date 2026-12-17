@@ -4,10 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Stay Ledger</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="theme-color" content="#1f2e7f">
+<link rel="icon" type="image/png" href="./favicon.png">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <style>
-:root{--bg:#f1f4f3;--sf:#fff;--ink:#14302a;--mu:#587069;--ln:#d3dcd9;--ac:#0e6b5b;--ac2:#e3f0ed;--warn:#b0501a;color-scheme:light dark}
-@media(prefers-color-scheme:dark){:root{--bg:#0e1816;--sf:#15231f;--ink:#e3eeeb;--mu:#8ca59e;--ln:#283b36;--ac:#4cc2ac;--ac2:#1a312c;--warn:#f0a068}}
+:root{--navy:#1f2e7f;--teal:#09a39b;--bg:#f3f5fb;--sf:#fff;--ink:#151c45;--mu:#59628a;--ln:#d6daec;--ac:#1f2e7f;--ac2:#dff4f2;--warn:#b0501a;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1233;--sf:#161d4a;--ink:#e9ecfb;--mu:#a3abd3;--ln:#2c367a;--ac:#2cc5bc;--ac2:#10414f;--warn:#f3a46c}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Avenir Next",Avenir,"Segoe UI",system-ui,sans-serif}
 header{z-index:1;display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;padding:12px 20px;background:var(--sf);border-bottom:1px solid var(--ln);position:sticky;top:0}
 h1{font:600 19px Georgia,serif;margin:0 12px 0 0}nav{display:flex;gap:4px;flex:1;flex-wrap:wrap}
@@ -37,6 +41,14 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .pill{padding:2px 8px;border-radius:99px;background:var(--ac2);color:var(--ac);font-size:12px}
 h2 .btn{font:600 14px "Segoe UI",system-ui,sans-serif}
 @media(max-width:700px){header{padding:10px 14px;gap:8px}header h1{flex:1 0 100%}header>.mu{flex:1}nav{order:5;flex:1 0 100%;flex-wrap:nowrap;overflow-x:auto}nav button{white-space:nowrap}main{padding:14px}}
+header{background:var(--navy);color:#fff;border-bottom:3px solid var(--teal)}
+header h1{display:flex;align-items:center;gap:8px}header h1 img{width:34px;height:34px;border-radius:8px;border:1px solid #ffffff40}
+header nav button{color:#c9cfee}header nav button.on{background:var(--teal);color:#06122e}
+header .mu{color:#c9cfee}header .ghost{color:#fff;border-color:#ffffff55}
+h2,.stat b{color:var(--ac)}@media(prefers-color-scheme:dark){h2,.stat b{color:var(--ink)}}
+.stat{border-top:3px solid var(--teal)}
+.logo{display:block;width:104px;height:104px;border-radius:22px;margin:0 auto 14px}#login h1{text-align:center;margin:0 0 8px}
+#install{width:100%;margin-top:14px}header #install{width:auto;margin:0}
 </style>
 </head>
 <body>
@@ -340,8 +352,8 @@ const V = {
 };
 
 function render() {
-  $('#app').innerHTML = `<header><h1>Stay Ledger</h1><nav>${TABS[me.role].map(t => `<button data-v="${t}" class="${view === t ? 'on' : ''}">${NAMES[t]}</button>`).join('')}</nav>
-    <span class="mu">${esc(me.name)} · ${ROLES[me.role]}</span><button class="ghost sm" id="ref">Refresh</button><button class="ghost sm" id="out">Sign out</button></header><main>${V[view]()}</main>`;
+  $('#app').innerHTML = `<header><h1><img src="./icon-192.png" alt="">Stay Ledger</h1><nav>${TABS[me.role].map(t => `<button data-v="${t}" class="${view === t ? 'on' : ''}">${NAMES[t]}</button>`).join('')}</nav>
+    <span class="mu">${esc(me.name)} · ${ROLES[me.role]}</span>${installBtn()}<button class="ghost sm" id="ref">Refresh</button><button class="ghost sm" id="out">Sign out</button></header><main>${V[view]()}</main>`;
   const q = $('#q');
   if (q) q.oninput = () => { search = q.value; const at = q.selectionStart; render(); $('#q').focus(); $('#q').setSelectionRange(at, at); };
 }
@@ -353,16 +365,26 @@ document.addEventListener('click', e => {
   if (e.target.id === 'out') sb.auth.signOut();
 });
 
+// ---------- install as a phone app ----------
+let installEvent = null;
+const installBtn = () => installEvent ? '<button type="button" class="ghost sm" id="install">Install app</button>' : '';
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e;
+  const spot = $('#ref') || $('#lf');
+  if (spot && !$('#install')) spot.id === 'lf' ? spot.insertAdjacentHTML('afterend', installBtn()) : spot.insertAdjacentHTML('beforebegin', installBtn()); });
+addEventListener('click', async e => { if (e.target.id !== 'install' || !installEvent) return;
+  const ev = installEvent; installEvent = null; e.target.remove(); ev.prompt(); await ev.userChoice; });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+
 function message(text) {
-  $('#app').innerHTML = `<div id="login"><h1>Stay Ledger</h1><p>${esc(text)}</p><div class="row"><button class="ghost" id="ref">Try again</button><button class="ghost" id="out">Sign out</button></div></div>`;
+  $('#app').innerHTML = `<div id="login"><img class="logo" src="./icon-192.png" alt="Stay Ledger logo"><h1>Stay Ledger</h1><p>${esc(text)}</p><div class="row"><button class="ghost" id="ref">Try again</button><button class="ghost" id="out">Sign out</button></div></div>`;
 }
 function loginScreen(signup) {
   me = null;
   $('#dlg').close();
-  $('#app').innerHTML = `<div id="login"><h1>Stay Ledger</h1><p class="mu">${signup ? 'Create your staff account.' : 'Sign in to continue.'}</p><form id="lf">
+  $('#app').innerHTML = `<div id="login"><img class="logo" src="./icon-192.png" alt="Stay Ledger logo"><h1>Stay Ledger</h1><p class="mu">${signup ? 'Create your staff account.' : 'Sign in to continue.'}</p><form id="lf">
     ${signup ? '<label>Your name<input name="n" required></label>' : ''}<label>Email<input name="e" type="email" required autocomplete="username"></label>
     <label>Password<input name="p" type="password" required minlength="6" autocomplete="${signup ? 'new' : 'current'}-password"></label>
-    <div class="row"><button type="button" class="ghost" id="sw">${signup ? 'Back to sign in' : 'Create staff account'}</button><button class="btn">${signup ? 'Create account' : 'Sign in'}</button></div></form></div>`;
+    <div class="row"><button type="button" class="ghost" id="sw">${signup ? 'Back to sign in' : 'Create staff account'}</button><button class="btn">${signup ? 'Create account' : 'Sign in'}</button></div></form>${installBtn()}</div>`;
   $('#sw').onclick = () => loginScreen(!signup);
   $('#lf').onsubmit = async e => { e.preventDefault(); const f = e.target.elements;
     const {data, error} = signup

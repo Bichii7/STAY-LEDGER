@@ -9,8 +9,8 @@
 :root{--bg:#f1f4f3;--sf:#fff;--ink:#14302a;--mu:#587069;--ln:#d3dcd9;--ac:#0e6b5b;--ac2:#e3f0ed;--warn:#b0501a;color-scheme:light dark}
 @media(prefers-color-scheme:dark){:root{--bg:#0e1816;--sf:#15231f;--ink:#e3eeeb;--mu:#8ca59e;--ln:#283b36;--ac:#4cc2ac;--ac2:#1a312c;--warn:#f0a068}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Avenir Next",Avenir,"Segoe UI",system-ui,sans-serif}
-header{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;padding:12px 20px;background:var(--sf);border-bottom:1px solid var(--ln);position:sticky;top:0}
-h1{font:600 19px Georgia,serif;margin:0 12px 0 0}nav{display:flex;gap:4px;flex:1}
+header{z-index:1;display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;padding:12px 20px;background:var(--sf);border-bottom:1px solid var(--ln);position:sticky;top:0}
+h1{font:600 19px Georgia,serif;margin:0 12px 0 0}nav{display:flex;gap:4px;flex:1;flex-wrap:wrap}
 nav button{background:none;border:0;padding:6px 12px;border-radius:6px;color:var(--mu);font:inherit;cursor:pointer}
 nav button.on{background:var(--ac2);color:var(--ac);font-weight:600}
 main{max-width:980px;margin:0 auto;padding:20px}
@@ -27,7 +27,7 @@ button,input,select{font:inherit}
 .sm{padding:3px 8px;font-size:13px}
 .tw{overflow-x:auto}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--ln);white-space:nowrap}th{color:var(--mu);font-weight:500;font-size:13px}
 .row{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
-dialog{border:1px solid var(--ln);border-radius:10px;background:var(--sf);color:var(--ink);width:min(420px,92vw);padding:20px}
+dialog{max-height:90vh;overflow:auto;border:1px solid var(--ln);border-radius:10px;background:var(--sf);color:var(--ink);width:min(420px,92vw);padding:20px}
 dialog::backdrop{background:#0008}
 label{display:block;margin-top:10px;color:var(--mu);font-size:13px}
 input,select{width:100%;padding:8px;border:1px solid var(--ln);border-radius:6px;background:var(--bg);color:var(--ink);margin-top:3px}
@@ -35,141 +35,348 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 #login{max-width:340px;margin:12vh auto;padding:0 20px}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:6px;display:none}
 .pill{padding:2px 8px;border-radius:99px;background:var(--ac2);color:var(--ac);font-size:12px}
+h2 .btn{font:600 14px "Segoe UI",system-ui,sans-serif}
+@media(max-width:700px){header{padding:10px 14px;gap:8px}header h1{flex:1 0 100%}header>.mu{flex:1}nav{order:5;flex:1 0 100%;flex-wrap:nowrap;overflow-x:auto}nav button{white-space:nowrap}main{padding:14px}}
 </style>
 </head>
 <body>
 <div id="app"></div><dialog id="dlg"></dialog><div id="toast" role="status"></div>
 <script>
-// ===== 1. Paste your Supabase values here (Project Settings > API). The anon key is safe to publish; the database rules protect your data. =====
+// Supabase connection. The publishable key is safe to publish; the database rules protect the data.
 const SB_URL = 'https://gthkvntmqghxsxqkxgay.supabase.co', SB_KEY = 'sb_publishable_XEIfrqqZzgWCLJ93s2lS4A_rQPueE6F', CUR = 'KES';
-// ==========================================================================================================================================
 const sb = supabase.createClient(SB_URL, SB_KEY);
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money = n => CUR + ' ' + Number(n || 0).toLocaleString();
-const toast = m => { const t = $('#toast'); t.textContent = m; t.style.display = 'block'; setTimeout(() => t.style.display = 'none', 3500); };
-const today = () => new Date().toISOString().slice(0, 10);
-const D = {properties: [], units: [], bookings: [], payments: []};
-let view = 'dash';
-
-const U = id => D.units.find(u => u.id === id), P = id => D.properties.find(p => p.id === id);
-const uname = id => { const u = U(id); return u ? esc(P(u.property_id)?.name) + ' / ' + esc(u.name) : '?'; };
-const paid = b => D.payments.filter(p => p.booking_id === b.id).reduce((s, p) => s + +p.amount, 0);
-const bal = b => b.total_amount - paid(b);
+const toast = m => { const t = $('#toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(t.h); t.h = setTimeout(() => t.style.display = 'none', 4500); };
+const day = d => d.toLocaleDateString('en-CA');           // local date, YYYY-MM-DD
+const today = () => day(new Date());
+const plus = n => day(new Date(Date.now() + n * 864e5));
+const month = () => today().slice(0, 7);
 const nights = (a, b) => Math.round((new Date(b) - new Date(a)) / 864e5);
+const sum = (l, k) => l.reduce((s, x) => s + +x[k], 0);
 
+const TABLES = ['properties', 'units', 'guests', 'bookings', 'tenants', 'bills', 'payments', 'items', 'stock_moves', 'profiles'];
+const TYPES = ['Single room', 'Single bed', 'Double bed', 'Two beds', 'Studio', 'Bedsitter', 'One bedroom', 'Two bedroom'];
+const METHODS = ['M-Pesa', 'Cash', 'Bank', 'Card'];
+const ROLES = {owner: 'Owner', manager: 'Manager', storekeeper: 'Storekeeper', attendant: 'Attendant', pending: 'Waiting for approval'};
+const TABS = {
+  owner: ['today', 'guests', 'rentals', 'rooms', 'store', 'payments', 'reports', 'staff'],
+  manager: ['today', 'guests', 'rentals', 'rooms', 'store', 'payments'],
+  attendant: ['today', 'guests', 'store'],
+  storekeeper: ['store']
+};
+const NAMES = {today: 'Today', guests: 'Guests', rentals: 'Rentals', rooms: 'Rooms', store: 'Store', payments: 'Payments', reports: 'Reports', staff: 'Staff'};
+const D = {};
+let me = null, view = '', search = '';
+const is = (...r) => r.includes(me.role);
+const boss = () => is('owner', 'manager');
+
+// ---------- data ----------
+async function all(t) {
+  let out = [];
+  for (let i = 0; ; i += 1000) {
+    const {data, error} = await sb.from(t).select('*').order('created_at', {ascending: false}).order('id').range(i, i + 999);
+    if (error) throw error;
+    out = out.concat(data);
+    if (data.length < 1000) return out;
+  }
+}
 async function load() {
-  const r = await Promise.all(Object.keys(D).map(t => sb.from(t).select('*').order('created_at', {ascending: false})));
-  const e = r.find(x => x.error); if (e) return toast(e.error.message);
-  Object.keys(D).forEach((t, i) => D[t] = r[i].data); render();
+  const {data: {user}} = await sb.auth.getUser();
+  if (!user) return loginScreen();
+  const {data, error} = await sb.from('profiles').select('*').eq('id', user.id);
+  if (error) return message('The database is not set up yet. Run schema.sql in Supabase. (' + error.message + ')');
+  me = data[0];
+  if (!me || me.role === 'pending') return message('Your account is waiting for the Owner to approve it.');
+  try { const r = await Promise.all(TABLES.map(all)); TABLES.forEach((t, i) => D[t] = r[i]); }
+  catch (e) { return toast(e.message); }
+  if (!TABS[me.role].includes(view)) view = TABS[me.role][0];
+  render();
 }
 
-function form(title, fields, vals, save) {
+const by = (t, id) => D[t].find(x => x.id === id);
+const unit = id => by('units', id) || {};
+const prop = id => by('properties', id) || {};
+const uname = id => { const u = unit(id); return u.name ? prop(u.property_id).name + ' / ' + u.name : '?'; };
+const unitsOf = kind => D.units.filter(u => prop(u.property_id).kind === kind);
+const guest = id => by('guests', id) || {};
+const paidB = b => sum(D.payments.filter(p => p.booking_id === b.id), 'amount');
+const balB = b => (b.status === 'cancelled' ? 0 : +b.total_amount) - paidB(b);
+const balT = t => sum(D.bills.filter(b => b.tenant_id === t.id), 'amount') - sum(D.payments.filter(p => p.tenant_id === t.id), 'amount');
+const stock = i => Math.round(sum(D.stock_moves.filter(m => m.item_id === i.id), 'qty') * 100) / 100;
+const busy = u => D.bookings.find(b => b.unit_id === u.id && !['cancelled', 'checked_out'].includes(b.status) && b.check_in <= today() && (b.check_out > today() || b.status === 'checked_in'));
+const liveT = u => D.tenants.find(t => t.unit_id === u.id && !t.move_out);
+
+// ---------- forms ----------
+const opts = l => l.map(x => Array.isArray(x) ? x : [x, x]);
+function form(title, fields, vals, save, wire) {
   const d = $('#dlg');
-  d.innerHTML = `<form method="dialog"><h3>${esc(title)}</h3>` + fields.map(f => `<label>${f.l}` + (f.o
-    ? `<select name="${f.n}">${f.o.map(o => `<option value="${esc(o[0])}">${esc(o[1])}</option>`).join('')}</select>`
-    : `<input name="${f.n}" type="${f.t || 'text'}" step="any" ${f.req ? 'required' : ''}>`) + '</label>').join('')
-    + '<div class="row"><button value="x" formnovalidate class="ghost">Cancel</button><button class="btn">Save</button></div></form>';
+  d.innerHTML = `<form><h3>${esc(title)}</h3>` + fields.map(f => `<label>${esc(f.l)}${f.o
+    ? `<select name="${f.n}">${opts(f.o).map(o => `<option value="${esc(o[0])}">${esc(o[1])}</option>`).join('')}</select>`
+    : `<input name="${f.n}" type="${f.t || 'text'}" ${f.t === 'number' ? 'step="any" min="0"' : ''} ${f.req ? 'required' : ''}>`}</label>`).join('')
+    + '<div class="row"><button type="button" class="ghost" data-x>Cancel</button><button class="btn">Save</button></div></form>';
   const f = d.querySelector('form');
-  fields.forEach(x => f.elements[x.n].value = vals[x.n] ?? x.d ?? '');
+  fields.forEach(x => f.elements[x.n].value = vals[x.n] ?? x.d ?? (x.o ? opts(x.o)[0]?.[0] ?? '' : ''));
+  d.querySelector('[data-x]').onclick = () => d.close();
   f.onsubmit = async e => {
-    if (e.submitter?.value === 'x') return;
     e.preventDefault();
-    const o = Object.fromEntries(new FormData(f)); for (const k in o) if (o[k] === '') o[k] = null;
+    const btn = f.querySelector('.btn'); btn.disabled = true;
+    const o = Object.fromEntries(new FormData(f));
+    for (const k in o) { o[k] = o[k].trim(); if (o[k] === '') o[k] = null; }
     const er = await save(o);
-    if (er) toast(er.message); else { d.close(); load(); }
+    btn.disabled = false;
+    if (er) toast(er.message.includes('exclusion') ? 'That room is already booked for those dates.'
+      : er.message.includes('one_tenant_per_unit') ? 'That house already has a tenant.'
+      : er.message.includes('items_name') ? 'That item is already on the list.' : er.message);
+    else { d.close(); load(); }
   };
+  if (wire) wire(f);
   d.showModal();
 }
-const put = (t, id, extra = {}) => async o => (await (id ? sb.from(t).update({...o, ...extra}).eq('id', id) : sb.from(t).insert({...o, ...extra}))).error;
+const write = async (t, row, id) => (await (id ? sb.from(t).update(row).eq('id', id) : sb.from(t).insert(row))).error;
+
+function bookingForm(id, unitId) {
+  const rooms = unitsOf('guest_house');
+  if (!rooms.length) return toast('Add a guest house and its rooms first (Rooms tab).');
+  const b = by('bookings', id) || {}, g = guest(b.guest_id);
+  const fields = [
+    {n: 'id_no', l: 'ID or passport number', req: 1}, {n: 'name', l: 'Guest name', req: 1}, {n: 'phone', l: 'Phone number', t: 'tel', req: 1},
+    {n: 'unit_id', l: 'Room', o: rooms.map(u => [u.id, `${uname(u.id)} (${u.unit_type}, ${money(u.rate)})`])},
+    {n: 'people', l: 'Number of people', t: 'number', d: 1, req: 1},
+    {n: 'check_in', l: 'Check-in date', t: 'date', req: 1, d: today()}, {n: 'check_out', l: 'Check-out date', t: 'date', req: 1, d: plus(1)},
+    {n: 'status', l: 'Status', o: [['checked_in', 'Checked in'], ['confirmed', 'Reserved'], ['checked_out', 'Checked out'], ['cancelled', 'Cancelled']]}];
+  if (boss()) fields.push({n: 'total_amount', l: 'Total charge (blank = rate × nights)', t: 'number'});
+  if (!id) fields.push({n: 'paid', l: 'Amount paid now (optional)', t: 'number'}, {n: 'method', l: 'Payment method', o: METHODS}, {n: 'reference', l: 'M-Pesa code or reference'});
+  form(id ? 'Edit stay' : 'Check in a guest', fields, {...b, id_no: g.id_no, name: g.name, phone: g.phone, unit_id: b.unit_id || unitId}, async o => {
+    if (o.check_out <= o.check_in) return {message: 'Check-out must be after check-in.'};
+    const person = {name: o.name, id_no: o.id_no.toUpperCase(), phone: o.phone};
+    let found = D.guests.find(x => x.id_no === person.id_no);
+    const gr = await (found ? sb.from('guests').update(person).eq('id', found.id) : sb.from('guests').insert(person)).select().single();
+    if (gr.error) return gr.error;
+    const u = unit(o.unit_id), n = nights(o.check_in, o.check_out);
+    const row = {unit_id: o.unit_id, guest_id: gr.data.id, people: +o.people, check_in: o.check_in, check_out: o.check_out, status: o.status};
+    row.total_amount = o.total_amount ?? u.rate * (u.rate_unit === 'month' ? Math.ceil(n / 30) : n);   // attendants: the database recalculates this
+    const br = await (id ? sb.from('bookings').update(row).eq('id', id) : sb.from('bookings').insert(row)).select().single();
+    if (br.error) return br.error;
+    if (+o.paid > 0) {
+      const er = await write('payments', {booking_id: br.data.id, amount: +o.paid, method: o.method, reference: o.reference, paid_on: today()});
+      if (er) toast('Guest saved, but the payment was not: ' + er.message);
+    }
+  }, f => {
+    // returning guest: type the ID or phone number and the rest fills in
+    const fill = k => () => { const v = f.elements[k].value.trim().toUpperCase(); const x = v && D.guests.find(g => g[k].toUpperCase() === v);
+      if (x) ['id_no', 'name', 'phone'].forEach(n => f.elements[n].value = x[n]); };
+    f.elements.id_no.onchange = fill('id_no'); f.elements.phone.onchange = fill('phone');
+  });
+}
+
+const payForm = (key, id) => form('Record payment', [
+  {n: 'amount', l: 'Amount (' + CUR + ')', t: 'number', req: 1}, {n: 'paid_on', l: 'Date', t: 'date', d: today(), req: 1},
+  {n: 'method', l: 'Method', o: METHODS}, {n: 'reference', l: 'M-Pesa code or reference'}], {},
+  o => write('payments', {...o, [key]: id}));
 
 const A = {
-  addP: () => A.editP(),
-  editP(id) { const v = P(id) || {}; form(id ? 'Edit property' : 'Add property', [
-    {n: 'name', l: 'Name', req: 1}, {n: 'kind', l: 'Type', o: [['guest_house', 'Guest house'], ['rental_house', 'Rental house']]}, {n: 'address', l: 'Address'}], v, put('properties', id)); },
-  addU: pid => A.editU(null, pid),
-  editU(id, pid) { const v = U(id) || {}; form(id ? 'Edit unit' : 'Add unit', [
-    {n: 'name', l: 'Room or unit name', req: 1}, {n: 'rate', l: 'Rate (' + CUR + ')', t: 'number', req: 1}, {n: 'rate_unit', l: 'Charged per', o: [['night', 'Night'], ['month', 'Month']]}],
-    v, put('units', id, id ? {} : {property_id: pid})); },
-  addB: () => A.editB(),
-  editB(id) {
-    if (!D.units.length) return toast('Add a property and a unit first.');
-    const v = D.bookings.find(b => b.id === id) || {};
-    form(id ? 'Edit booking' : 'New booking', [
-      {n: 'unit_id', l: 'Unit', o: D.units.map(u => [u.id, uname(u.id).replace(/&amp;/g, '&')])},
-      {n: 'guest_name', l: 'Guest or tenant name', req: 1}, {n: 'guest_phone', l: 'Phone'},
-      {n: 'check_in', l: 'Check-in', t: 'date', req: 1, d: today()}, {n: 'check_out', l: 'Check-out', t: 'date', req: 1},
-      {n: 'total_amount', l: 'Total (blank = rate × stay)', t: 'number'},
-      {n: 'status', l: 'Status', o: [['confirmed', 'Confirmed'], ['checked_in', 'Checked in'], ['checked_out', 'Checked out'], ['cancelled', 'Cancelled']]}],
-      v, o => {
-        if (o.total_amount == null) { const u = U(o.unit_id), n = nights(o.check_in, o.check_out);
-          o.total_amount = u.rate_unit === 'month' ? Math.ceil(n / 30) * u.rate : n * u.rate; }
-        return put('bookings', id)(o).then(e => e && e.message.includes('exclusion') ? {message: 'That unit is already booked for those dates.'} : e);
-      });
+  addB: () => bookingForm(),
+  editB: id => bookingForm(id),
+  bookRoom: id => bookingForm(null, id),
+  payB: id => payForm('booking_id', id),
+  payT: id => payForm('tenant_id', id),
+  async checkout(id) {
+    const b = by('bookings', id);
+    if (balB(b) > 0 && !confirm(`This guest still owes ${money(balB(b))}. Check out anyway?`)) return;
+    const er = await write('bookings', {status: 'checked_out'}, id); er ? toast(er.message) : load();
   },
-  addPay: bid => form('Record payment', [
-    {n: 'amount', l: 'Amount (' + CUR + ')', t: 'number', req: 1}, {n: 'paid_on', l: 'Date', t: 'date', d: today()},
-    {n: 'method', l: 'Method', o: ['M-Pesa', 'Cash', 'Bank', 'Card'].map(m => [m, m])}], {}, put('payments', null, {booking_id: bid})),
-  async del(t, id) { if (!confirm('Delete this? Related records are removed too.')) return;
-    const {error} = await sb.from(t).delete().eq('id', id); error ? toast(error.message) : load(); }
+  editP(id) { form(id ? 'Edit property' : 'Add property', [
+    {n: 'name', l: 'Name', req: 1}, {n: 'kind', l: 'Type', o: [['guest_house', 'Guest house'], ['rental_house', 'Rental house']]}, {n: 'address', l: 'Location'}],
+    by('properties', id) || {}, o => write('properties', o, id)); },
+  editU(id, pid) {
+    const u = by('units', id) || {}, rental = prop(pid || u.property_id).kind === 'rental_house';
+    form(id ? 'Edit room' : 'Add room or house', [
+      {n: 'name', l: 'Room or house number', req: 1}, {n: 'unit_type', l: 'Type', o: TYPES},
+      {n: 'rate', l: rental ? 'Monthly rent' : 'Rate per night', t: 'number', req: 1}],
+      u, o => write('units', {...o, rate_unit: rental ? 'month' : 'night', ...(id ? {} : {property_id: pid})}, id));
+  },
+  editT(id) {
+    const t = by('tenants', id) || {};
+    const free = unitsOf('rental_house').filter(u => !liveT(u) || u.id === t.unit_id);
+    if (!free.length) return toast('No empty rental house. Add one in the Rooms tab first.');
+    form(id ? 'Edit tenant' : 'New tenant', [
+      {n: 'unit_id', l: 'House', o: free.map(u => [u.id, `${uname(u.id)} (${u.unit_type}, ${money(u.rate)})`])},
+      {n: 'name', l: 'Tenant name', req: 1}, {n: 'id_no', l: 'ID number', req: 1}, {n: 'phone', l: 'Phone number', t: 'tel', req: 1},
+      {n: 'emergency_contact', l: 'Emergency contact (name and phone)'}, {n: 'move_in', l: 'Move-in date', t: 'date', req: 1, d: today()},
+      {n: 'rent', l: 'Monthly rent (blank = house rent)', t: 'number'}, {n: 'deposit', l: 'Deposit held', t: 'number', d: 0}],
+      t, o => write('tenants', {...o, rent: o.rent ?? unit(o.unit_id).rate, deposit: o.deposit ?? 0}, id));
+  },
+  moveOut(id) {
+    const t = by('tenants', id);
+    form('Move out: ' + t.name + (balT(t) > 0 ? ` (owes ${money(balT(t))})` : ''), [{n: 'move_out', l: 'Move-out date', t: 'date', d: today(), req: 1}], {},
+      o => write('tenants', o, id));
+  },
+  async rent() {
+    const p = month();
+    const rows = D.tenants.filter(t => !t.move_out && t.move_in.slice(0, 7) <= p && !D.bills.some(b => b.tenant_id === t.id && b.period === p && b.kind === 'rent'))
+      .map(t => ({tenant_id: t.id, period: p, kind: 'rent', amount: t.rent}));
+    if (!rows.length) return toast('All tenants are already billed rent for ' + p + '.');
+    if (!confirm(`Bill rent for ${p} to ${rows.length} tenant(s)?`)) return;
+    const er = await write('bills', rows); er ? toast(er.message) : load();
+  },
+  bill(id) {
+    form('Bill: ' + by('tenants', id).name, [
+      {n: 'period', l: 'Month', t: 'month', d: month(), req: 1}, {n: 'water', l: 'Water', t: 'number'},
+      {n: 'electricity', l: 'Electricity', t: 'number'}, {n: 'garbage', l: 'Garbage', t: 'number'}], {}, async o => {
+      const rows = ['water', 'electricity', 'garbage'].filter(k => o[k] !== null).map(k => ({tenant_id: id, period: o.period, kind: k, amount: +o[k]}));
+      if (!rows.length) return {message: 'Enter at least one amount.'};
+      return (await sb.from('bills').upsert(rows, {onConflict: 'tenant_id,period,kind'})).error;   // saving again corrects the figure
+    });
+  },
+  statement(id) {
+    const t = by('tenants', id);
+    const lines = [...D.bills.filter(b => b.tenant_id === id).map(b => [b.period + ' ' + b.kind, money(b.amount), delb('bills', b.id)]),
+      ...D.payments.filter(p => p.tenant_id === id).map(p => [p.paid_on + ' paid by ' + p.method, '− ' + money(p.amount), delb('payments', p.id)])];
+    const d = $('#dlg');
+    d.innerHTML = `<h3>${esc(t.name)}</h3><p class="mu">Balance: ${money(balT(t))} · Deposit held: ${money(t.deposit)}</p><div class="tw"><table>${
+      rows(lines, l => `<tr><td>${esc(l[0])}</td><td>${l[1]}</td><td>${l[2]}</td></tr>`)}</table></div><div class="row"><button class="btn" id="cl">Close</button></div>`;
+    $('#cl').onclick = () => d.close(); d.showModal();
+  },
+  editI(id) { form(id ? 'Edit item' : 'Add store item', [
+    {n: 'name', l: 'Item name', req: 1}, {n: 'unit', l: 'Counted in', o: ['pieces', 'rolls', 'bars', 'packets', 'litres', 'kg', 'pairs']},
+    {n: 'low_level', l: 'Warn me when stock is at or below', t: 'number', d: 0}], by('items', id) || {},
+    o => write('items', {...o, low_level: o.low_level ?? 0}, id)); },
+  stockIn: id => form('Receive: ' + by('items', id).name, [{n: 'qty', l: 'Quantity received', t: 'number', req: 1}, {n: 'note', l: 'Supplier or note'}], {},
+    async o => +o.qty > 0 ? write('stock_moves', {item_id: id, qty: +o.qty, note: o.note}) : {message: 'Enter a quantity above zero.'}),
+  stockOut(id) {
+    const places = [['General use', 'General use'], ...D.units.map(u => [uname(u.id), uname(u.id)])];
+    form('Issue: ' + by('items', id).name, [{n: 'qty', l: 'Quantity used', t: 'number', req: 1}, {n: 'used_at', l: 'Used where', o: places}, {n: 'note', l: 'Note'}], {},
+      async o => +o.qty > 0 ? write('stock_moves', {item_id: id, qty: -o.qty, used_at: o.used_at, note: o.note}) : {message: 'Enter a quantity above zero.'});
+  },
+  role(id) { form('Role for ' + by('profiles', id).name, [{n: 'role', l: 'Role', o: Object.entries(ROLES)}], by('profiles', id), o => write('profiles', o, id)); },
+  async del(t, id) {
+    if (!confirm('Delete this? Related records are removed too.')) return;
+    const {error} = await sb.from(t).delete().eq('id', id);
+    if (error) return toast(error.message);
+    $('#dlg').close(); load();
+  }
 };
-document.addEventListener('click', e => {
-  const b = e.target.closest('[data-a]'); if (b) { if (b.dataset.a === 'del') A.del(b.dataset.t, b.dataset.id); else A[b.dataset.a](b.dataset.id, b.dataset.p); }
-  const n = e.target.closest('[data-v]'); if (n) { view = n.dataset.v; render(); }
-  if (e.target.id === 'out') sb.auth.signOut();
-});
 
-const btn = (a, id, txt, x = '') => `<button class="ghost sm" data-a="${a}" data-id="${id}" ${x}>${txt}</button>`;
-const delb = (t, id) => `<button class="ghost sm" data-a="del" data-t="${t}" data-id="${id}" aria-label="Delete">✕</button>`;
-const activeB = () => D.bookings.filter(b => b.status !== 'cancelled');
+// ---------- screens ----------
+const btn = (a, id, txt, x = '') => `<button class="ghost sm" data-a="${a}" data-id="${id ?? ''}" ${x}>${txt}</button>`;
+const delb = (t, id) => boss() ? `<button class="ghost sm" data-a="del" data-t="${t}" data-id="${id}" aria-label="Delete">✕</button>` : '';
 const rows = (list, f) => list.length ? list.map(f).join('') : '<tr><td class="mu">Nothing yet</td></tr>';
+const table = (head, list, f) => `<div class="tw"><table>${head.length && list.length ? '<tr>' + head.map(h => `<th>${h}</th>`).join('') + '</tr>' : ''}${rows(list, f)}</table></div>`;
+const stat = (v, l, warn) => `<div class="card stat"><b class="${warn ? 'warn' : ''}">${v}</b><span>${l}</span></div>`;
+const title = (t, a, label) => `<h2>${t}${a ? `<button class="btn" data-a="${a}">${label}</button>` : ''}</h2>`;
+const match = (...v) => v.join(' ').toLowerCase().includes(search.toLowerCase());
+
+function stays(list) {
+  return table(['Guest', 'Room', 'Stay', 'Balance', 'Status', ''], list, b => { const g = guest(b.guest_id); return `<tr>
+    <td>${esc(g.name)}<div class="mu">ID ${esc(g.id_no)} · ${esc(g.phone)}</div></td><td>${esc(uname(b.unit_id))}<div class="mu">${b.people} person(s)</div></td>
+    <td>${b.check_in} to ${b.check_out}<div class="mu">${money(b.total_amount)}</div></td><td class="${balB(b) > 0 ? 'warn' : ''}">${money(balB(b))}</td>
+    <td><span class="pill">${b.status === 'confirmed' ? 'reserved' : b.status.replace('_', ' ')}</span></td>
+    <td>${btn('payB', b.id, 'Payment')} ${btn('editB', b.id, 'Edit')} ${b.status === 'checked_in' ? btn('checkout', b.id, 'Check out') : ''} ${delb('bookings', b.id)}</td></tr>`; });
+}
 
 const V = {
-  dash() {
-    const t = today(), w = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10), a = activeB();
-    const occ = a.filter(b => b.check_in <= t && b.check_out > t).length;
-    const arr = a.filter(b => b.check_in >= t && b.check_in <= w).sort((x, y) => x.check_in.localeCompare(y.check_in));
-    const dep = a.filter(b => b.check_out >= t && b.check_out <= w).sort((x, y) => x.check_out.localeCompare(y.check_out));
-    const owed = a.reduce((s, b) => s + Math.max(0, bal(b)), 0);
-    const list = (l, k) => `<div class="tw"><table>${rows(l, b => `<tr><td>${b[k]}</td><td>${esc(b.guest_name)}</td><td class="mu">${uname(b.unit_id)}</td></tr>`)}</table></div>`;
-    return `<h2>Today</h2><div class="stats"><div class="card stat"><b>${occ} of ${D.units.length}</b><span>units occupied now</span></div>
-      <div class="card stat"><b class="${owed ? 'warn' : ''}">${money(owed)}</b><span>unpaid balances</span></div></div>
-      <div class="card"><h3>Arriving in the next 7 days</h3>${list(arr, 'check_in')}</div>
-      <div class="card"><h3>Leaving in the next 7 days</h3>${list(dep, 'check_out')}</div>`;
+  today() {
+    const rooms = unitsOf('guest_house'), t = today();
+    const free = rooms.filter(u => !busy(u));
+    const here = D.bookings.filter(b => b.status === 'checked_in');
+    const due = D.bookings.filter(b => b.status === 'confirmed' && b.check_in <= plus(7) && b.check_out > t);
+    const owed = D.bookings.reduce((s, b) => s + Math.max(0, balB(b)), 0);
+    return title('Today', 'addB', 'Check in guest') + `<div class="stats">${stat(rooms.length - free.length + ' of ' + rooms.length, 'guest rooms taken')}${stat(money(owed), 'unpaid by guests', owed)}</div>
+      <div class="card"><h3>Free rooms</h3>${table([], free, u => `<tr><td>${esc(uname(u.id))}</td><td class="mu">${esc(u.unit_type)}</td><td>${money(u.rate)}</td><td>${btn('bookRoom', u.id, 'Check in')}</td></tr>`)}</div>
+      <div class="card"><h3>Staying now</h3>${stays(here)}</div><div class="card"><h3>Reservations in the next 7 days</h3>${stays(due)}</div>`;
   },
-  props() {
-    return `<h2>Properties <button class="btn" data-a="addP">Add property</button></h2>` + (D.properties.map(p => `<div class="card">
+  guests() {
+    const list = D.bookings.filter(b => { const g = guest(b.guest_id); return match(g.name, g.id_no, g.phone, uname(b.unit_id)); });
+    return title('Guests', 'addB', 'Check in guest') + `<input id="q" placeholder="Search name, ID, phone or room" value="${esc(search)}"><div class="card" style="margin-top:10px">${stays(list)}</div>`;
+  },
+  rentals() {
+    const now = D.tenants.filter(t => !t.move_out), left = D.tenants.filter(t => t.move_out);
+    const list = (l, live) => table(['Tenant', 'House', 'Rent', 'Balance', ''], l, t => `<tr>
+      <td>${esc(t.name)}<div class="mu">ID ${esc(t.id_no)} · ${esc(t.phone)}${t.emergency_contact ? '<br>Emergency: ' + esc(t.emergency_contact) : ''}</div></td>
+      <td>${esc(uname(t.unit_id))}<div class="mu">in ${t.move_in}${t.move_out ? ', out ' + t.move_out : ''}</div></td>
+      <td>${money(t.rent)}</td><td class="${balT(t) > 0 ? 'warn' : ''}">${money(balT(t))}</td>
+      <td>${btn('payT', t.id, 'Payment')} ${btn('statement', t.id, 'Statement')} ${live ? btn('bill', t.id, 'Utility bill') + ' ' + btn('editT', t.id, 'Edit') + ' ' + btn('moveOut', t.id, 'Move out') : ''} ${delb('tenants', t.id)}</td></tr>`);
+    const owed = D.tenants.reduce((s, t) => s + Math.max(0, balT(t)), 0);
+    return title('Rentals', 'editT', 'New tenant') + `<div class="stats">${stat(now.length + ' of ' + unitsOf('rental_house').length, 'houses occupied')}${stat(money(owed), 'unpaid by tenants', owed)}</div>
+      <p><button class="btn" data-a="rent">Bill rent for ${month()}</button></p><div class="card">${list(now, true)}</div>${left.length ? `<div class="card"><h3>Moved out</h3>${list(left)}</div>` : ''}`;
+  },
+  rooms() {
+    return title('Rooms', 'editP', 'Add property') + (D.properties.map(p => `<div class="card">
       <h3>${esc(p.name)} <span class="pill">${p.kind === 'guest_house' ? 'Guest house' : 'Rental'}</span> ${btn('editP', p.id, 'Edit')} ${delb('properties', p.id)}</h3>
-      <div class="mu">${esc(p.address)}</div><div class="tw"><table>${rows(D.units.filter(u => u.property_id === p.id), u =>
-        `<tr><td>${esc(u.name)}</td><td>${money(u.rate)} / ${u.rate_unit}</td><td style="text-align:right">${btn('editU', u.id, 'Edit')} ${delb('units', u.id)}</td></tr>`)}</table></div>
-      <div class="row" style="justify-content:flex-start"><button class="ghost sm" data-a="addU" data-p="${p.id}">Add unit</button></div></div>`).join('') || '<p class="mu">Add your first property to get started.</p>');
+      <div class="mu">${esc(p.address)}</div>${table([], D.units.filter(u => u.property_id === p.id), u => `<tr><td>${esc(u.name)}</td><td class="mu">${esc(u.unit_type)}</td>
+        <td>${money(u.rate)} / ${u.rate_unit}</td><td><span class="pill">${busy(u) || liveT(u) ? 'taken' : 'free'}</span></td><td>${btn('editU', u.id, 'Edit')} ${delb('units', u.id)}</td></tr>`)}
+      <div class="row" style="justify-content:flex-start">${btn('editU', '', 'Add room or house', `data-p="${p.id}"`)}</div></div>`).join('') || '<p class="mu">Add your first property to get started.</p>');
   },
-  book() {
-    return `<h2>Bookings <button class="btn" data-a="addB">New booking</button></h2><div class="card tw"><table><tr><th>Guest</th><th>Unit</th><th>Stay</th><th>Total</th><th>Balance</th><th>Status</th><th></th></tr>`
-      + rows(D.bookings, b => `<tr><td>${esc(b.guest_name)}<div class="mu">${esc(b.guest_phone)}</div></td><td>${uname(b.unit_id)}</td><td>${b.check_in} to ${b.check_out}</td><td>${money(b.total_amount)}</td>
-      <td class="${bal(b) > 0 && b.status !== 'cancelled' ? 'warn' : ''}">${money(bal(b))}</td><td><span class="pill">${b.status.replace('_', ' ')}</span></td>
-      <td>${btn('addPay', b.id, 'Payment')} ${btn('editB', b.id, 'Edit')} ${delb('bookings', b.id)}</td></tr>`) + '</table></div>';
+  store() {
+    const keeper = is('owner', 'manager', 'storekeeper');
+    const low = D.items.filter(i => stock(i) <= +i.low_level);
+    return title('Store', keeper && 'editI', 'Add item') + (low.length ? `<div class="card warn">Running low: ${low.map(i => esc(i.name)).join(', ')}</div>` : '')
+      + `<div class="card">${table(['Item', 'In store', ''], D.items, i => `<tr><td>${esc(i.name)}</td><td class="${stock(i) <= +i.low_level ? 'warn' : ''}">${stock(i)} ${esc(i.unit)}</td>
+        <td>${keeper ? btn('stockIn', i.id, 'Receive') : ''} ${btn('stockOut', i.id, 'Use')} ${keeper ? btn('editI', i.id, 'Edit') : ''} ${delb('items', i.id)}</td></tr>`)}</div>
+      <div class="card"><h3>Latest store records</h3>${table([], D.stock_moves.slice(0, 50), m => { const i = by('items', m.item_id) || {}; return `<tr><td>${day(new Date(m.created_at))}</td><td>${esc(i.name)}</td>
+        <td>${m.qty > 0 ? '+' : ''}${m.qty}</td><td class="mu">${esc([m.used_at, m.note].filter(Boolean).join(' · '))}</td><td>${delb('stock_moves', m.id)}</td></tr>`; })}</div>`;
   },
-  pay() {
-    return `<h2>Payments</h2><div class="card tw"><table><tr><th>Date</th><th>Guest</th><th>Amount</th><th>Method</th><th></th></tr>` + rows(D.payments, p => {
-      const b = D.bookings.find(x => x.id === p.booking_id) || {};
-      return `<tr><td>${p.paid_on}</td><td>${esc(b.guest_name)}</td><td>${money(p.amount)}</td><td>${esc(p.method)}</td><td>${delb('payments', p.id)}</td></tr>`; }) + '</table></div>';
+  payments() {
+    return title('Payments') + `<div class="card">${table(['Date', 'From', 'Amount', 'Method', ''], [...D.payments].sort((a, b) => b.paid_on.localeCompare(a.paid_on)), p => {
+      const who = p.tenant_id ? (by('tenants', p.tenant_id) || {}).name : guest((by('bookings', p.booking_id) || {}).guest_id).name;
+      return `<tr><td>${p.paid_on}</td><td>${esc(who)}<div class="mu">${p.tenant_id ? 'Tenant' : 'Guest'}</div></td><td>${money(p.amount)}</td>
+        <td>${esc(p.method)}<div class="mu">${esc(p.reference)}</div></td><td>${delb('payments', p.id)}</td></tr>`; })}</div>`;
+  },
+  reports() {
+    const months = [...new Set(D.payments.map(p => p.paid_on.slice(0, 7)))].sort().reverse();
+    const m = D.payments.filter(p => p.paid_on.startsWith(month()));
+    const owedG = D.bookings.reduce((s, b) => s + Math.max(0, balB(b)), 0), owedT = D.tenants.reduce((s, t) => s + Math.max(0, balT(t)), 0);
+    return title('Reports') + `<div class="stats">${stat(money(sum(m, 'amount')), 'received this month')}${stat(money(owedG), 'unpaid by guests', owedG)}${stat(money(owedT), 'unpaid by tenants', owedT)}</div>
+      <div class="card"><h3>Money received by month</h3>${table(['Month', 'Guest houses', 'Rentals', 'Total'], months, k => { const l = D.payments.filter(p => p.paid_on.startsWith(k));
+        return `<tr><td>${k}</td><td>${money(sum(l.filter(p => p.booking_id), 'amount'))}</td><td>${money(sum(l.filter(p => p.tenant_id), 'amount'))}</td><td><b>${money(sum(l, 'amount'))}</b></td></tr>`; })}</div>
+      <div class="card"><h3>This month by payment method</h3>${table([], METHODS, k => `<tr><td>${k}</td><td>${money(sum(m.filter(p => p.method === k), 'amount'))}</td></tr>`)}</div>`;
+  },
+  staff() {
+    return title('Staff') + `<div class="card"><p class="mu">New staff open this same link and tap “Create staff account”. Then give them a role here. Choose “Waiting for approval” to block someone.</p>${
+      table(['Name', 'Role', ''], D.profiles, p => `<tr><td>${esc(p.name)}<div class="mu">${esc(p.email)}</div></td><td><span class="pill">${ROLES[p.role]}</span></td><td>${p.id === me.id ? '' : btn('role', p.id, 'Change role')}</td></tr>`)}</div>`;
   }
 };
 
 function render() {
-  const tabs = [['dash', 'Today'], ['props', 'Properties'], ['book', 'Bookings'], ['pay', 'Payments']];
-  $('#app').innerHTML = `<header><h1>Stay Ledger</h1><nav>${tabs.map(t => `<button data-v="${t[0]}" class="${view === t[0] ? 'on' : ''}">${t[1]}</button>`).join('')}</nav><button class="ghost sm" id="out">Sign out</button></header><main>${V[view]()}</main>`;
+  $('#app').innerHTML = `<header><h1>Stay Ledger</h1><nav>${TABS[me.role].map(t => `<button data-v="${t}" class="${view === t ? 'on' : ''}">${NAMES[t]}</button>`).join('')}</nav>
+    <span class="mu">${esc(me.name)} · ${ROLES[me.role]}</span><button class="ghost sm" id="ref">Refresh</button><button class="ghost sm" id="out">Sign out</button></header><main>${V[view]()}</main>`;
+  const q = $('#q');
+  if (q) q.oninput = () => { search = q.value; const at = q.selectionStart; render(); $('#q').focus(); $('#q').setSelectionRange(at, at); };
 }
 
-function loginScreen() {
-  $('#app').innerHTML = `<div id="login"><h1>Stay Ledger</h1><p class="mu">Sign in to manage bookings and payments.</p><form id="lf">
-    <label>Email<input name="e" type="email" required autocomplete="username"></label><label>Password<input name="p" type="password" required autocomplete="current-password"></label>
-    <div class="row"><button class="btn">Sign in</button></div></form></div>`;
-  $('#lf').onsubmit = async e => { e.preventDefault(); const f = e.target;
-    const {error} = await sb.auth.signInWithPassword({email: f.e.value, password: f.p.value}); if (error) toast(error.message); };
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-a]'); if (b) return b.dataset.a === 'del' ? A.del(b.dataset.t, b.dataset.id) : A[b.dataset.a](b.dataset.id || null, b.dataset.p);
+  const n = e.target.closest('[data-v]'); if (n) { view = n.dataset.v; search = ''; load(); }
+  if (e.target.id === 'ref') load();
+  if (e.target.id === 'out') sb.auth.signOut();
+});
+
+function message(text) {
+  $('#app').innerHTML = `<div id="login"><h1>Stay Ledger</h1><p>${esc(text)}</p><div class="row"><button class="ghost" id="ref">Try again</button><button class="ghost" id="out">Sign out</button></div></div>`;
 }
-sb.auth.onAuthStateChange((_, s) => s ? load() : loginScreen());
+function loginScreen(signup) {
+  me = null;
+  $('#dlg').close();
+  $('#app').innerHTML = `<div id="login"><h1>Stay Ledger</h1><p class="mu">${signup ? 'Create your staff account.' : 'Sign in to continue.'}</p><form id="lf">
+    ${signup ? '<label>Your name<input name="n" required></label>' : ''}<label>Email<input name="e" type="email" required autocomplete="username"></label>
+    <label>Password<input name="p" type="password" required minlength="6" autocomplete="${signup ? 'new' : 'current'}-password"></label>
+    <div class="row"><button type="button" class="ghost" id="sw">${signup ? 'Back to sign in' : 'Create staff account'}</button><button class="btn">${signup ? 'Create account' : 'Sign in'}</button></div></form></div>`;
+  $('#sw').onclick = () => loginScreen(!signup);
+  $('#lf').onsubmit = async e => { e.preventDefault(); const f = e.target.elements;
+    const {data, error} = signup
+      ? await sb.auth.signUp({email: f.e.value, password: f.p.value, options: {data: {name: f.n.value.trim()}}})
+      : await sb.auth.signInWithPassword({email: f.e.value, password: f.p.value});
+    if (error) toast(error.message); else if (!data.session) toast('Check your email to confirm the account.'); };
+}
+let uid;
+sb.auth.onAuthStateChange((_, s) => {
+  const id = s?.user.id ?? null;
+  if (id === uid) return;                       // ignore token refreshes
+  uid = id;
+  setTimeout(() => id ? load() : loginScreen(), 0);
+});
 </script>
 </body>
 </html>
